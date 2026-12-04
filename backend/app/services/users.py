@@ -1,4 +1,4 @@
-"""Inscription, connexion par le visage et sessions (logique métier, sans dépendance web)."""
+"""Inscription, connexion par le visage, vérification et sessions."""
 from __future__ import annotations
 
 import base64
@@ -6,11 +6,11 @@ import binascii
 import re
 import sqlite3
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from ..config import get_settings
 from ..errors import AppError
-from ..halisi.base import (HalisiBadResponse, HalisiClient, HalisiRejected, HalisiUnavailable)
+from ..halisi.base import HalisiBadResponse, HalisiClient, HalisiRejected, HalisiUnavailable
 from ..security import expiry, hash_token, iso, new_token, utcnow
 
 PHONE_RE = re.compile(r"^\+243[89]\d{8}$")
@@ -19,27 +19,49 @@ GENERIC_LOGIN_ERROR = "Numéro ou visage non reconnu. Vérifiez votre numéro et
 
 def map_halisi_error(exc: Exception) -> AppError:
     if isinstance(exc, HalisiRejected):
-        return AppError(422, "face_rejected", str(exc))
+        return AppError(422, getattr(exc, "error_code", "face_rejected") or "face_rejected", str(exc))
     if isinstance(exc, HalisiUnavailable):
-        return AppError(503, "service_unavailable",
-                        "Le service Halisi est momentanément indisponible. Réessayez dans un instant.")
+        return AppError(
+            503,
+            "service_unavailable",
+            "Le service Halisi est momentanément indisponible. Réessayez dans un instant.",
+        )
     if isinstance(exc, HalisiBadResponse):
-        return AppError(502, "bad_upstream_response",
-                        "Le service Halisi a renvoyé une réponse inattendue. Réessayez plus tard.")
+        return AppError(
+            502,
+            "bad_upstream_response",
+            "Le service Halisi a renvoyé une réponse inattendue. Réessayez plus tard.",
+        )
     return AppError(500, "internal_error", "Une erreur est survenue. Réessayez.")
 
 
 def decode_image(b64: str) -> bytes:
-    if not b64:
+    if not b64 or not b64.strip():
         raise AppError(422, "missing_photo", "Le selfie est obligatoire.")
-    if "," in b64[:80]:  # data:image/jpeg;base64,xxxx
-        b64 = b64.split(",", 1)[1]
+    raw_input = b64.strip()
+    if len(raw_input) > get_settings().max_image_b64_chars:
+        raise AppError(413, "photo_too_large", "La photo est trop lourde. Reprenez un selfie.")
+
+    payload = raw_input
+    if "," in raw_input[:80]:
+        header, payload = raw_input.split(",", 1)
+        header_low = header.lower()
+        if not (header_low.startswith("data:image/jpeg;") or header_low.startswith("data:image/jpg;")):
+            raise AppError(422, "invalid_image_format", "Format d'image non supporté. Utilisez une photo JPEG.")
+
+    clean_b64 = re.sub(r"\s+", "", payload)
+    if not clean_b64:
+        raise AppError(422, "missing_photo", "Le selfie est obligatoire.")
+
     try:
-        data = base64.b64decode(b64, validate=False)
+        data = base64.b64decode(clean_b64, validate=True)
     except (binascii.Error, ValueError):
         raise AppError(422, "invalid_photo", "La photo est illisible. Reprenez un selfie.")
+
     if len(data) > get_settings().max_image_bytes:
         raise AppError(413, "photo_too_large", "La photo est trop lourde. Reprenez un selfie.")
+    if not data.startswith(b"\xff\xd8\xff"):
+        raise AppError(422, "invalid_image_format", "Format d'image non supporté. Utilisez une photo JPEG.")
     return data
 
 
@@ -87,8 +109,10 @@ def user_public(row: sqlite3.Row) -> dict:
 
 def create_session(conn: sqlite3.Connection, user_id: str) -> str:
     token = new_token()
-    conn.execute("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES (?,?,?)",
-                 (hash_token(token), user_id, expiry(get_settings().session_days)))
+    conn.execute(
+        "INSERT INTO sessions(token_hash, user_id, expires_at) VALUES (?,?,?)",
+        (hash_token(token), user_id, expiry(get_settings().session_days)),
+    )
     return token
 
 
@@ -97,14 +121,26 @@ def user_from_token(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row:
         raise AppError(401, "unauthorized", "Session expirée. Veuillez vous reconnecter.")
     row = conn.execute(
         "SELECT u.*, s.expires_at AS exp FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
-        (hash_token(token),)).fetchone()
+        (hash_token(token),),
+    ).fetchone()
     if row is None or row["exp"] < iso(utcnow()):
         raise AppError(401, "unauthorized", "Session expirée. Veuillez vous reconnecter.")
     return row
 
 
-def register(conn: sqlite3.Connection, client: HalisiClient, *, full_name: str, birth_date: str,
-             phone: str, address: str, selfie_b64: str) -> tuple[dict, str]:
+def register(
+    conn: sqlite3.Connection,
+    client: HalisiClient,
+    *,
+    full_name: str,
+    birth_date: str,
+    phone: str,
+    address: str,
+    selfie_b64: str,
+    consent: bool = True,
+) -> tuple[dict, str]:
+    if not consent:
+        raise AppError(422, "consent_required", "Votre consentement biométrique est requis pour continuer.")
     full_name = (full_name or "").strip()
     address = (address or "").strip()
     if len(full_name) < 3 or " " not in full_name:
@@ -125,23 +161,97 @@ def register(conn: sqlite3.Connection, client: HalisiClient, *, full_name: str, 
 
     user_id = uuid.uuid4().hex
     conn.execute(
-        "INSERT INTO users(id, full_name, birth_date, phone, address, face_id, avatar, created_at) VALUES (?,?,?,?,?,?,?,?)",
-        (user_id, full_name, birth_date, phone, address, enrolled.face_id, image, iso(utcnow())))
+        """INSERT INTO users(
+            id, full_name, birth_date, phone, address,
+            face_id, face_signature, consent_accepted, avatar, created_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (
+            user_id,
+            full_name,
+            birth_date,
+            phone,
+            address,
+            enrolled.identifier,
+            enrolled.signature,
+            1,
+            image,
+            iso(utcnow()),
+        ),
+    )
     token = create_session(conn, user_id)
     row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     return user_public(row), token
 
 
-def login_face(conn: sqlite3.Connection, client: HalisiClient, *, phone: str, selfie_b64: str) -> tuple[dict, str]:
+def login_face(
+    conn: sqlite3.Connection,
+    client: HalisiClient,
+    *,
+    phone: str,
+    selfie_b64: str,
+) -> tuple[dict, str]:
     phone = normalize_phone(phone)
     image = decode_image(selfie_b64)
     row = conn.execute("SELECT * FROM users WHERE phone = ?", (phone,)).fetchone()
-    if row is None:
+    if row is None or not row["face_id"] or not row["face_signature"]:
         raise AppError(401, "face_mismatch", GENERIC_LOGIN_ERROR)
     try:
-        result = client.verify_face(row["face_id"], image)
+        result = client.verify_face(row["face_id"], row["face_signature"], image)
     except (HalisiRejected, HalisiUnavailable, HalisiBadResponse) as exc:
         raise map_halisi_error(exc)
     if not result.match:
         raise AppError(401, "face_mismatch", GENERIC_LOGIN_ERROR)
     return user_public(row), create_session(conn, row["id"])
+
+
+def verify_face_for_user(
+    conn: sqlite3.Connection,
+    client: HalisiClient,
+    user_id: str,
+    *,
+    selfie_b64: str,
+) -> dict:
+    image = decode_image(selfie_b64)
+    row = conn.execute("SELECT face_id, face_signature FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None or not row["face_id"] or not row["face_signature"]:
+        raise AppError(422, "biometric_not_enrolled", "Référence biométrique introuvable. Veuillez vous réinscrire.")
+    try:
+        result = client.verify_face(row["face_id"], row["face_signature"], image)
+    except (HalisiRejected, HalisiUnavailable, HalisiBadResponse) as exc:
+        raise map_halisi_error(exc)
+
+    if not result.match:
+        return {
+            "status": result.status or "failed",
+            "match": False,
+            "score": result.score,
+            "message": "Le visage ne correspond pas à la référence enregistrée. Reprenez une photo nette, de face.",
+            "verification_token": None,
+        }
+
+    v_token = new_token()
+    now = utcnow()
+    expires = iso(now + timedelta(minutes=15))
+    conn.execute(
+        "INSERT INTO biometric_verifications(token_hash, user_id, expires_at, created_at) VALUES (?,?,?,?)",
+        (hash_token(v_token), user_id, expires, iso(now)),
+    )
+    return {
+        "status": result.status or "verified",
+        "match": True,
+        "score": result.score,
+        "message": "Identité vérifiée.",
+        "verification_token": v_token,
+    }
+
+
+def consume_verification_token(conn: sqlite3.Connection, user_id: str, token: str | None) -> None:
+    if not token:
+        return
+    row = conn.execute(
+        "SELECT token_hash, expires_at FROM biometric_verifications WHERE token_hash = ? AND user_id = ?",
+        (hash_token(token), user_id),
+    ).fetchone()
+    if row is None or row["expires_at"] < iso(utcnow()):
+        raise AppError(401, "verification_required", "Vérification biométrique expirée. Reprenez un selfie.")
+    conn.execute("DELETE FROM biometric_verifications WHERE token_hash = ?", (row["token_hash"],))

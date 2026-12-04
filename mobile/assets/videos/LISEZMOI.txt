@@ -1,0 +1,27 @@
+VIDÉOS DE FORMATION LOCALES
+===========================
+
+Ce dossier contient les vidéos de formation, lues directement dans l'application (sans internet).
+Les 3 fichiers actuels sont des vidéos de démonstration de 6 secondes.
+
+REMPLACER UNE VIDÉO
+  Copiez votre vidéo ici avec le MÊME NOM, en remplaçant le fichier :
+    gestion-financiere.mp4   -> session « Gestion financière de votre exploitation »
+    bonnes-pratiques.mp4     -> session « Bonnes pratiques agricoles »
+    reussir-credit.mp4       -> session « Réussir sa demande de crédit »
+  Puis relancez : npx expo start -c
+
+AJOUTER UNE NOUVELLE VIDÉO
+  1. Copiez le fichier ici, par exemple  mon-cours.mp4
+  2. Dans mobile/src/data/sessions.ts, ajoutez une session avec :
+       url: require('../../assets/videos/mon-cours.mp4'),
+  3. npx expo start -c
+
+CONSEILS
+  - Format MP4 (vidéo H.264, audio AAC), c'est le plus compatible.
+  - Gardez les fichiers légers (idéalement moins de 20 Mo chacun) : ils sont chargés par Expo Go
+    et alourdissent l'application finale.
+  - Le nom du fichier ne doit pas contenir d'espaces ni d'accents.
+  - Si un fichier écrit dans sessions.ts n'existe pas dans ce dossier, l'application ne démarre pas
+    (erreur « Unable to resolve module »).
+  - Pour une vidéo en ligne, mettez simplement un lien direct .mp4 à la place du require(...).

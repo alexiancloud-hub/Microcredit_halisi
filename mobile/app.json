@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "Halisi",
+    "slug": "halisi",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#062A80"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.halisi.mobile"
+    },
+    "android": {
+      "package": "com.halisi.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#062A80"
+      }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Halisi utilise la caméra pour vérifier votre identité par selfie."
+        }
+      ],
+      "expo-font",
+      "expo-secure-store",
+      "expo-status-bar",
+      "expo-video"
+    ]
+  }
+}

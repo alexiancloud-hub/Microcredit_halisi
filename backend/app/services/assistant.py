@@ -23,20 +23,19 @@ _RULES: list[tuple[tuple[str, ...], str, bool]] = [
     (("document", "dossier", "papier", "piece", "carte", "identite"),
      "Pour une demande de crédit, vous avez besoin de :\n"
      "• Votre visage : la vérification se fait par selfie, aucune carte d'identité n'est demandée\n"
-     "• Une description de votre activité (agricole ou commerciale)\n"
-     "• Vos revenus et dépenses mensuels, même approximatifs",
+     "• Vos informations financières en USD (montant demandé et revenu annuel)\n"
+     "• Les 10 réponses sur votre situation et votre petite entreprise",
      False),
     (("rembours", "mensualite", "echeance", "taux", "interet"),
-     "Le remboursement est mensuel et fixe. Le taux est de 8 % par an, calculé sur la durée choisie "
-     "(3, 6 ou 12 mois). Exemple : 250 000 FC sur 3 mois = 85 000 FC par mois.\n"
-     "Conseil : gardez votre mensualité sous 35 % de vos revenus.",
+     "L'évaluation indique un taux annuel indicatif selon votre niveau de risque :\n"
+     "• Risque faible : 16 % · Risque moyen : 22 % · Risque élevé : 28 %\n"
+     "Ce résultat reste indicatif (prototype) et ne constitue pas une offre de prêt.",
      True),
     (("score", "risque", "evaluation", "ameliorer", "chance", "accept"),
      "Pour améliorer votre évaluation :\n"
-     "• Demandez un montant adapté à votre budget\n"
-     "• Choisissez une durée plus longue si la mensualité est lourde\n"
-     "• Notez vos ventes et dépenses chaque semaine\n"
-     "• Terminez vos remboursements en cours avant une nouvelle demande",
+     "• Gardez le montant demandé sous 20 % de votre revenu annuel en USD\n"
+     "• Au-delà de 20 % le risque est au moins moyen ; au-delà de 40 % il devient élevé\n"
+     "• Constituez une réserve de trésorerie et diversifiez vos sources de revenus",
      True),
     (("agricul", "champ", "culture", "semence", "recolte", "engrais", "elevage", "exploitation"),
      "Quelques bonnes pratiques agricoles :\n"

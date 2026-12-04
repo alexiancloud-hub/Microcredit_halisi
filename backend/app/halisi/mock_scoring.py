@@ -1,129 +1,82 @@
-"""Évaluation de risque simulée (remplacée plus tard par l'API de scoring Halisi)."""
+"""Évaluation de risque simulée conforme aux règles HALISI Finance API v1.0 (Section 07).
+
+Règles vérifiables du guide :
+- Produit fixé : Small Business Growth (USD)
+- Ratio prêt/revenu (q011) :
+    < 20 %        : aucun plancher imposé
+    20 % à 40 %   : impose au minimum un risque moyen (medium)
+    > 40 %        : impose un risque élevé (high)
+- Taux indicatifs : low -> 16%, medium -> 22%, high -> 28%
+- Exemples de test (réponses optimales section 05, revenu annuel 1 000 USD) :
+    100 USD -> low (16 %)
+    300 USD -> medium (22 %)
+    500 USD -> high (28 %)
+"""
 from __future__ import annotations
 
-from ..services.loan import ANNUAL_RATE, MAX_AMOUNT, MIN_AMOUNT
-from .base import Factor, ScoringInput, ScoringResult
+from ..services.loan import ACCEPTED_ANSWERS, LOAN_TYPE, RISK_LABELS_EN, RISK_RATES
+from .base import ScoringInput, ScoringResult
+
+_RANK = {"low": 0, "medium": 1, "high": 2}
+_BY_RANK = ("low", "medium", "high")
 
 
-def _clamp(value: float, low: float, high: float) -> float:
-    return max(low, min(high, value))
+def _income_category(annual_income: float) -> str:
+    if annual_income < 500:
+        return "Under $500"
+    if annual_income < 2000:
+        return "$500-$1,999"
+    if annual_income < 5000:
+        return "$2,000-$4,999"
+    return "$5,000+"
 
 
 def compute_score(inp: ScoringInput) -> ScoringResult:
-    income = max(inp.monthly_income, 1)
-    disposable = inp.monthly_income - inp.monthly_expenses - inp.existing_debts
-    payment = max(inp.monthly_payment, 1)
-    coverage = disposable / payment
-    burden = payment / income
-    debt_ratio = inp.existing_debts / income
+    # Chaque question attribue 0 (meilleure option), 1 (moyenne) ou 2 (risquée) points de risque.
+    # On normalise par rapport au nombre d'options pour que les meilleures réponses donnent "low".
+    risk_points = 0.0
+    for qid, accepted in ACCEPTED_ANSWERS.items():
+        val = inp.answers[qid]
+        idx = accepted.index(val)
+        max_idx = max(1, len(accepted) - 1)
+        risk_points += idx / max_idx  # 0.0 à 1.0 par question (total 0 à 10)
 
-    score = 50.0
-    factors: list[Factor] = []
-    advice: list[str] = []
-
-    # 1) Capacité de remboursement : ce qu'il reste chaque mois face à la mensualité.
-    if coverage >= 2.5:
-        score += 30
-        factors.append(Factor("Capacité de remboursement", "positive",
-                              "Votre budget couvre largement la mensualité."))
-    elif coverage >= 1.5:
-        score += 20
-        factors.append(Factor("Capacité de remboursement", "positive",
-                              "Votre budget couvre confortablement la mensualité."))
-    elif coverage >= 1.0:
-        score += 8
-        factors.append(Factor("Capacité de remboursement", "neutral",
-                              "La mensualité est couverte, mais avec peu de marge."))
-        advice.append("Prévoyez une petite réserve pour les imprévus (récolte tardive, baisse des ventes).")
-    elif coverage >= 0.7:
-        score -= 5
-        factors.append(Factor("Capacité de remboursement", "negative",
-                              "La mensualité dépasse légèrement ce qu'il vous reste chaque mois."))
-        advice.append("Choisissez une durée plus longue ou un montant plus petit pour alléger la mensualité.")
+    if risk_points <= 2.5:
+        base_risk = "low"
+    elif risk_points <= 5.5:
+        base_risk = "medium"
     else:
-        score -= 25
-        factors.append(Factor("Capacité de remboursement", "negative",
-                              "La mensualité est trop élevée par rapport à votre budget."))
-        advice.append("Réduisez le montant demandé ou allongez la durée de remboursement.")
+        base_risk = "high"
 
-    # 2) Poids de la mensualité sur le revenu.
-    if burden <= 0.20:
-        score += 10
-        factors.append(Factor("Poids de la mensualité", "positive",
-                              "La mensualité représente une petite part de vos revenus."))
-    elif burden <= 0.35:
-        score += 4
-        factors.append(Factor("Poids de la mensualité", "neutral",
-                              "La mensualité reste raisonnable par rapport à vos revenus."))
-    elif burden <= 0.50:
-        score -= 6
-        factors.append(Factor("Poids de la mensualité", "negative",
-                              "La mensualité pèse lourd dans vos revenus."))
+    ratio = inp.loan_amount / inp.annual_income
+    floor: str | None = None
+    if ratio > 0.40:
+        floor = "high"
+    elif ratio >= 0.20:
+        floor = "medium"
+
+    if floor is not None and _RANK[floor] > _RANK[base_risk]:
+        final_risk = floor
+        reason = (
+            f"Risk level elevated by loan-to-income ratio ({round(ratio * 100, 1)}%)."
+        )
     else:
-        score -= 15
-        factors.append(Factor("Poids de la mensualité", "negative",
-                              "La mensualité dépasse la moitié de vos revenus."))
-
-    # 3) Expérience dans l'activité.
-    if inp.activity_years >= 5:
-        score += 10
-        factors.append(Factor("Expérience de l'activité", "positive",
-                              "Votre expérience est un vrai point fort."))
-    elif inp.activity_years >= 2:
-        score += 6
-        factors.append(Factor("Expérience de l'activité", "positive",
-                              "Votre activité a déjà fait ses preuves."))
-    elif inp.activity_years >= 1:
-        score += 2
-        factors.append(Factor("Expérience de l'activité", "neutral",
-                              "Votre activité est encore récente."))
-    else:
-        score -= 4
-        factors.append(Factor("Expérience de l'activité", "negative",
-                              "Votre activité démarre : le risque est plus élevé."))
-        advice.append("Tenez un petit carnet de ventes : il rassure et renforce vos prochaines demandes.")
-
-    # 4) Dettes en cours.
-    if debt_ratio > 0.30:
-        score -= 10
-        factors.append(Factor("Remboursements en cours", "negative",
-                              "Vos remboursements actuels sont déjà importants."))
-        advice.append("Terminez un remboursement en cours avant de solliciter un nouveau crédit.")
-    elif inp.existing_debts > 0:
-        factors.append(Factor("Remboursements en cours", "neutral",
-                              "Vous avez des remboursements en cours, ils restent gérables."))
-
-    score_int = int(round(_clamp(score, 5, 98)))
-    if score_int >= 70:
-        risk, reco = "low", "Dossier solide : votre capacité de remboursement est bonne."
-    elif score_int >= 45:
-        risk, reco = "medium", "Dossier à renforcer : quelques ajustements amélioreront vos chances."
-    else:
-        risk, reco = "high", "Risque élevé : ajustez le montant ou la durée avant de continuer."
-
-    # Montant recommandé : mensualité <= 40 % du budget disponible.
-    max_payment = 0.40 * max(disposable, 0)
-    months = inp.duration_months
-    raw_max = max_payment * months / (1 + ANNUAL_RATE * months / 12)
-    max_amount = int(raw_max // 5000 * 5000)
-    max_amount = 0 if max_amount < MIN_AMOUNT else min(max_amount, MAX_AMOUNT)
-
-    if inp.amount > max_amount > 0:
-        advice.append(f"Un montant d'environ {max_amount:,} FC".replace(",", " ")
-                      + " correspond mieux à votre budget actuel.")
-    elif max_amount == 0:
-        advice.append("Votre budget disponible est très serré : commencez par réduire vos dépenses mensuelles.")
-
-    advice.append("Suivez les formations « Gestion financière » pour gagner en confiance.")
-    if risk == "low":
-        advice.insert(0, "Gardez vos habitudes : un remboursement régulier vous ouvrira des montants plus élevés.")
+        final_risk = base_risk
+        reason = "Risk level determined by knowledge-based scoring."
 
     return ScoringResult(
-        score=score_int,
-        risk_level=risk,
-        repay_probability=round(score_int / 100, 2),
-        recommendation=reco,
-        max_recommended_amount=max_amount,
-        factors=factors,
-        advice=advice,
+        loan_type=LOAN_TYPE,
+        risk_level=final_risk,
+        final_risk_level=RISK_LABELS_EN[final_risk],
+        final_interest_rate=RISK_RATES[final_risk],
+        financial_risk_floor=floor,
+        decision_reason=reason,
+        advisory="Prototype assessment only; not a loan approval or rejection.",
+        application={
+            "currency": inp.currency,
+            "loan_amount": inp.loan_amount,
+            "annual_income": inp.annual_income,
+            "q011": round(ratio, 4),
+            "q012": _income_category(inp.annual_income),
+        },
     )

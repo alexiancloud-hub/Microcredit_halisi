@@ -39,6 +39,8 @@ class Settings:
     session_days: int
     cors_origins: list[str]
     max_image_bytes: int = 6 * 1024 * 1024
+    max_image_b64_chars: int = 8_000_000
+    max_image_pixels: int = 16_000_000
 
 
 def get_settings() -> Settings:
@@ -50,13 +52,13 @@ def get_settings() -> Settings:
         database_path=db,
         halisi_mode=os.getenv("HALISI_MODE", "mock").lower(),
         mock_scenario=os.getenv("HALISI_MOCK_SCENARIO", "normal").lower(),
-        halisi_base_url=os.getenv("HALISI_BASE_URL", "").rstrip("/"),
+        halisi_base_url=os.getenv("HALISI_BASE_URL", "https://api.halisi.ai/v1").rstrip("/"),
         halisi_api_key=os.getenv("HALISI_API_KEY", ""),
-        halisi_auth_header=os.getenv("HALISI_AUTH_HEADER", "Authorization"),
-        halisi_auth_prefix=os.getenv("HALISI_AUTH_PREFIX", "Bearer"),
-        enroll_path=os.getenv("HALISI_ENROLL_PATH", "/biometric/enroll"),
-        verify_path=os.getenv("HALISI_VERIFY_PATH", "/biometric/verify"),
-        scoring_path=os.getenv("HALISI_SCORING_PATH", "/credit/score"),
+        halisi_auth_header=os.getenv("HALISI_AUTH_HEADER", "Ocp-Apim-Subscription-Key"),
+        halisi_auth_prefix=os.getenv("HALISI_AUTH_PREFIX", ""),
+        enroll_path=os.getenv("HALISI_ENROLL_PATH", "/biometric-enrollment"),
+        verify_path=os.getenv("HALISI_VERIFY_PATH", "/biometric-verification"),
+        scoring_path=os.getenv("HALISI_SCORING_PATH", "/credit-risk-assessment"),
         halisi_timeout=float(os.getenv("HALISI_TIMEOUT", "15")),
         session_days=int(os.getenv("SESSION_DAYS", "30")),
         cors_origins=[o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()],

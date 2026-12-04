@@ -13,6 +13,7 @@ class RegisterIn(BaseModel):
     phone: str = ""
     address: str = ""
     selfie_base64: str = ""
+    consent: bool = True
 
 
 class FaceLoginIn(BaseModel):
@@ -20,14 +21,16 @@ class FaceLoginIn(BaseModel):
     selfie_base64: str = ""
 
 
+class VerifyFaceIn(BaseModel):
+    selfie_base64: str = ""
+
+
 class CreditIn(BaseModel):
-    amount: Optional[float] = None
-    duration_months: Optional[int] = None
-    purpose: str = ""
-    monthly_income: Optional[float] = None
-    monthly_expenses: Optional[float] = None
-    existing_debts: Optional[float] = 0
-    activity_years: Optional[float] = 0
+    currency: str = "USD"
+    loan_amount: Optional[float] = None
+    annual_income: Optional[float] = None
+    answers: Optional[dict[str, str]] = None
+    verification_token: Optional[str] = None
 
 
 class ChatIn(BaseModel):

@@ -1,8 +1,4 @@
-"""Contrat commun entre l'application et les API Halisi (simulées ou réelles).
-
-Pour passer des API de test aux vraies API Halisi, il suffit d'adapter
-`live.py` : le reste de l'application ne connaît que cette interface.
-"""
+"""Contrat commun entre l'application et les API HALISI Finance v1.0 (simulées ou réelles)."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -10,7 +6,7 @@ from dataclasses import dataclass, field
 
 
 class HalisiUnavailable(Exception):
-    """Service injoignable ou délai dépassé."""
+    """Service injoignable, erreur serveur persistante ou configuration d'accès invalide."""
 
 
 class HalisiBadResponse(Exception):
@@ -18,49 +14,51 @@ class HalisiBadResponse(Exception):
 
 
 class HalisiRejected(Exception):
-    """La requête est refusée (ex. photo inexploitable)."""
+    """Requête refusée pour une erreur corrigeable par l'utilisateur (photo, visage, champs)."""
+
+    def __init__(self, message: str, *, error_code: str = "rejected", field: str | None = None):
+        super().__init__(message)
+        self.error_code = error_code
+        self.field = field
 
 
 @dataclass
 class EnrollResult:
-    face_id: str
-    quality: float
+    identifier: str
+    signature: str
+    status: str = "enrolled"
+    bbox: list[int] = field(default_factory=list)
+    detection_score: float = 1.0
 
 
 @dataclass
 class VerifyResult:
     match: bool
-    confidence: float
+    status: str
+    score: float = 0.0
+    bbox: list[int] = field(default_factory=list)
+    detection_score: float = 0.0
+    message: str = ""
 
 
 @dataclass
 class ScoringInput:
-    amount: int
-    duration_months: int
-    monthly_payment: int
-    purpose: str
-    monthly_income: int
-    monthly_expenses: int
-    existing_debts: int
-    activity_years: float
-
-
-@dataclass
-class Factor:
-    label: str
-    impact: str  # positive | negative | neutral
-    detail: str
+    currency: str
+    loan_amount: float
+    annual_income: float
+    answers: dict[str, str]
 
 
 @dataclass
 class ScoringResult:
-    score: int  # 0-100, plus c'est haut, meilleure est la capacité de remboursement
+    loan_type: str
     risk_level: str  # low | medium | high
-    repay_probability: float
-    recommendation: str
-    max_recommended_amount: int
-    factors: list[Factor] = field(default_factory=list)
-    advice: list[str] = field(default_factory=list)
+    final_risk_level: str
+    final_interest_rate: str
+    financial_risk_floor: str | None
+    decision_reason: str
+    advisory: str
+    application: dict = field(default_factory=dict)
 
 
 class HalisiClient(ABC):
@@ -68,7 +66,7 @@ class HalisiClient(ABC):
     def enroll_face(self, image: bytes) -> EnrollResult: ...
 
     @abstractmethod
-    def verify_face(self, face_id: str, image: bytes) -> VerifyResult: ...
+    def verify_face(self, identifier: str, signature: str, image: bytes) -> VerifyResult: ...
 
     @abstractmethod
     def score_credit(self, data: ScoringInput) -> ScoringResult: ...

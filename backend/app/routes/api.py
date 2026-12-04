@@ -7,8 +7,8 @@ from ..db import get_conn
 from ..errors import AppError
 from ..halisi.base import HalisiClient
 from ..halisi.factory import get_halisi_client
-from ..schemas import ChatIn, CreditIn, FaceLoginIn, RegisterIn
-from ..services import assistant, credits, users
+from ..schemas import ChatIn, CreditIn, FaceLoginIn, RegisterIn, VerifyFaceIn
+from ..services import assistant, credits, loan, users
 
 router = APIRouter(prefix="/api/v1")
 
@@ -22,12 +22,20 @@ def current_user(authorization: str | None = Header(default=None)) -> dict:
         return users.user_public(row)
 
 
-# ---------- Authentification (visage) ----------
+# ---------- Authentification & biométrie ----------
 @router.post("/auth/register", status_code=201)
 def register(body: RegisterIn, client: HalisiClient = Depends(get_halisi_client)):
     with get_conn() as conn:
-        user, token = users.register(conn, client, full_name=body.full_name, birth_date=body.birth_date,
-                                     phone=body.phone, address=body.address, selfie_b64=body.selfie_base64)
+        user, token = users.register(
+            conn,
+            client,
+            full_name=body.full_name,
+            birth_date=body.birth_date,
+            phone=body.phone,
+            address=body.address,
+            selfie_b64=body.selfie_base64,
+            consent=body.consent,
+        )
     return {"token": token, "user": user}
 
 
@@ -36,6 +44,16 @@ def login_face(body: FaceLoginIn, client: HalisiClient = Depends(get_halisi_clie
     with get_conn() as conn:
         user, token = users.login_face(conn, client, phone=body.phone, selfie_b64=body.selfie_base64)
     return {"token": token, "user": user}
+
+
+@router.post("/auth/verify-face")
+def verify_face(
+    body: VerifyFaceIn,
+    user: dict = Depends(current_user),
+    client: HalisiClient = Depends(get_halisi_client),
+):
+    with get_conn() as conn:
+        return users.verify_face_for_user(conn, client, user["id"], selfie_b64=body.selfie_base64)
 
 
 @router.get("/users/me")
@@ -54,15 +72,41 @@ def avatar(user: dict = Depends(current_user)):
     return Response(content=data, media_type=media, headers={"Cache-Control": "private, max-age=3600"})
 
 
-# ---------- Crédits ----------
+# ---------- Crédits (Small Business Growth, USD) ----------
+@router.get("/credits/questions")
+def list_questions():
+    return {
+        "loan_type": loan.LOAN_TYPE,
+        "currency": loan.CURRENCY,
+        "questions": [
+            {
+                "id": q.id,
+                "section": q.section,
+                "label_fr": q.label_fr,
+                "options": [{"label_fr": o.label_fr, "value_en": o.value_en} for o in q.options],
+            }
+            for q in loan.QUESTIONS
+        ],
+    }
+
+
 @router.post("/credits", status_code=201)
-def create_credit(body: CreditIn, user: dict = Depends(current_user),
-                  client: HalisiClient = Depends(get_halisi_client)):
+def create_credit(
+    body: CreditIn,
+    user: dict = Depends(current_user),
+    client: HalisiClient = Depends(get_halisi_client),
+):
     with get_conn() as conn:
         return credits.create_request(
-            conn, client, user["id"], amount=body.amount, duration_months=body.duration_months,
-            purpose=body.purpose, monthly_income=body.monthly_income, monthly_expenses=body.monthly_expenses,
-            existing_debts=body.existing_debts, activity_years=body.activity_years)
+            conn,
+            client,
+            user["id"],
+            currency=body.currency,
+            loan_amount=body.loan_amount,
+            annual_income=body.annual_income,
+            answers=body.answers,
+            verification_token=body.verification_token,
+        )
 
 
 @router.get("/credits")
