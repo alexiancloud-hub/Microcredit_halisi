@@ -1,0 +1,7 @@
+Lien de la video de presentation : https://drive.google.com/file/d/1kEWYPt85SjwKR38czHgmsOUdikDe2Kxo/view?usp=drive_link
+
+Liens expo de l'application :
+
+@alexian_bulonze/halisi: https://expo.dev/accounts/alexian_bulonze/projects/halisi
+
+https://halisi--5l721qgokz.expo.app

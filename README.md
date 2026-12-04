@@ -1,3 +1,4 @@
+le lien expo et video de demonstration sont dans 
 # Halisi — application mobile de microcrédit (prototype)
 
 Parcours : **splash → bienvenue → accueil → inscription (infos + selfie) → identité vérifiée → demande de crédit → évaluation du risque + conseils**, avec assistant, formations vidéo et profil.
