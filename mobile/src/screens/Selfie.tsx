@@ -70,14 +70,14 @@ async function toBase64Jpeg(
 
 export function Selfie(props: Props) {
   const nav = useNav();
-  const { setSession, token } = useApp();
+  const { setSession, token, logout } = useApp();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [permission, requestPermission] = useCameraPermissions();
   const camRef = useRef<CameraView>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ message: string; canFixInfo: boolean } | null>(null);
+  const [error, setError] = useState<{ message: string; canFixInfo: boolean; canRelogin: boolean } | null>(null);
   const size = Math.min(width * 0.74, 320);
 
   const capture = async () => {
@@ -105,15 +105,21 @@ export function Selfie(props: Props) {
           setError({
             message: res.message || 'Le visage ne correspond pas. Reprenez une photo nette, de face.',
             canFixInfo: false,
+            canRelogin: false,
           });
           return;
         }
         nav.replace({ name: 'creditRequest', verificationToken: res.verification_token });
       }
     } catch (e) {
-      const err = e instanceof ApiError ? e : new ApiError('client', 'Une erreur est survenue. Réessayez.');
+      const detail = e instanceof Error && e.message ? ` (${e.message})` : '';
+      const err = e instanceof ApiError ? e : new ApiError('client', `Impossible de finaliser la capture${detail}. Réessayez.`);
       const infoCodes = ['phone_exists', 'invalid_phone', 'invalid_name', 'invalid_birth_date', 'underage', 'invalid_address', 'consent_required'];
-      setError({ message: err.message, canFixInfo: props.mode === 'register' && !!err.code && infoCodes.includes(err.code) });
+      setError({
+        message: err.message,
+        canFixInfo: props.mode === 'register' && !!err.code && infoCodes.includes(err.code),
+        canRelogin: props.mode === 'verify' && (err.kind === 'auth' || err.code === 'biometric_not_enrolled' || err.code === 'invalid_identifier' || err.code === 'invalid_signature'),
+      });
     } finally {
       setBusy(false);
     }
@@ -166,6 +172,18 @@ export function Selfie(props: Props) {
       <View style={{ paddingHorizontal: 26 }}>
         <ErrorBanner message={error?.message ?? null} />
         {error?.canFixInfo ? <Button label="Modifier mes informations" variant="light" small onPress={nav.pop} style={{ marginBottom: 12 }} /> : null}
+        {error?.canRelogin ? (
+          <Button
+            label="Se reconnecter / S’inscrire"
+            variant="light"
+            small
+            onPress={async () => {
+              await logout();
+              nav.reset({ name: 'tabs' });
+            }}
+            style={{ marginBottom: 12 }}
+          />
+        ) : null}
         <View style={styles.hint}>
           <View style={styles.hintIcon}><Ionicons name="shield-checkmark-outline" size={22} color="#4FC3FF" /></View>
           <T size={14} color="rgba(255,255,255,0.9)" style={{ flex: 1, marginLeft: 12 }}>

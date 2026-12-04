@@ -58,8 +58,18 @@ async function request<T>(path: string, { method = 'GET', body, token, timeoutMs
   }
 
   if (!res.ok) {
-    const err = (json as { error?: { code?: string; message?: string } } | undefined)?.error;
-    const message = err?.message ?? 'Une erreur est survenue. Réessayez.';
+    const body = json as { error?: { code?: string; message?: string }; detail?: unknown } | undefined;
+    const err = body?.error;
+    let message = err?.message;
+    if (!message) {
+      if (res.status === 404) {
+        message = 'Service introuvable (HTTP 404). Vérifiez que le backend est bien redémarré à jour.';
+      } else if (typeof body?.detail === 'string' && body.detail.trim()) {
+        message = `Erreur serveur (HTTP ${res.status}) : ${body.detail}`;
+      } else {
+        message = `Une erreur est survenue (HTTP ${res.status}). Réessayez.`;
+      }
+    }
     const kind: ApiErrorKind = res.status === 401 ? 'auth' : res.status === 422 ? 'validation' : res.status >= 500 ? 'server' : 'client';
     throw new ApiError(kind, message, res.status, err?.code);
   }
@@ -134,13 +144,13 @@ export const api = {
     address: string;
     selfie_base64: string;
     consent: boolean;
-  }) => assertSession(await request('/auth/register', { method: 'POST', body: data, timeoutMs: 45000 })),
+  }) => assertSession(await request('/auth/register', { method: 'POST', body: data, timeoutMs: 65000 })),
 
   loginFace: async (data: { phone: string; selfie_base64: string }) =>
-    assertSession(await request('/auth/login-face', { method: 'POST', body: data, timeoutMs: 45000 })),
+    assertSession(await request('/auth/login-face', { method: 'POST', body: data, timeoutMs: 65000 })),
 
   verifyFace: async (token: string, selfie_base64: string) =>
-    assertVerifyFace(await request('/auth/verify-face', { method: 'POST', body: { selfie_base64 }, token, timeoutMs: 45000 })),
+    assertVerifyFace(await request('/auth/verify-face', { method: 'POST', body: { selfie_base64 }, token, timeoutMs: 65000 })),
 
   me: async (token: string) => assertUser(await request('/users/me', { token })),
 

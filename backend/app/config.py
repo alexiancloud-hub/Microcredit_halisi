@@ -59,7 +59,7 @@ def get_settings() -> Settings:
         enroll_path=os.getenv("HALISI_ENROLL_PATH", "/biometric-enrollment"),
         verify_path=os.getenv("HALISI_VERIFY_PATH", "/biometric-verification"),
         scoring_path=os.getenv("HALISI_SCORING_PATH", "/credit-risk-assessment"),
-        halisi_timeout=float(os.getenv("HALISI_TIMEOUT", "15")),
+        halisi_timeout=float(os.getenv("HALISI_TIMEOUT", "30")),
         session_days=int(os.getenv("SESSION_DAYS", "30")),
         cors_origins=[o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()],
     )

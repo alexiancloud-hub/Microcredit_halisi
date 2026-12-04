@@ -88,14 +88,15 @@ class LiveHalisiClient(HalisiClient):
         key = self.s.halisi_api_key.strip()
         return f"{prefix} {key}".strip() if prefix else key
 
-    def _log_diag(self, status: int | str, endpoint: str, error_code: str, request_id: str | None) -> None:
+    def _log_diag(self, status: int | str, endpoint: str, error_code: str, request_id: str | None, detail: str = "") -> None:
         # Ne jamais journaliser d'images, signatures, clés ou données financières sensibles.
         logger.warning(
-            "Halisi API error status=%s endpoint=%s error=%s request_id=%s",
+            "Halisi API error status=%s endpoint=%s error=%s request_id=%s%s",
             status,
             endpoint,
             error_code,
             request_id or "-",
+            f" detail={detail}" if detail else "",
         )
 
     def _handle_http_error(self, exc: urllib.error.HTTPError, path: str) -> None:
@@ -172,11 +173,15 @@ class LiveHalisiClient(HalisiClient):
                     continue
                 self._handle_http_error(exc, path)
             except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as exc:
-                if attempt < len(backoffs):
-                    self._log_diag("network", path, "network_retry", None)
+                reason = str(getattr(exc, "reason", exc))[:160]
+                is_timeout = isinstance(exc, (socket.timeout, TimeoutError)) or "timed out" in reason.lower()
+                max_net_retries = 1 if is_timeout else len(backoffs)
+                if attempt < max_net_retries:
+                    self._log_diag("network", path, "network_retry", None, reason)
                     time.sleep(backoffs[attempt])
                     attempt += 1
                     continue
+                self._log_diag("network", path, "network_failed", None, reason)
                 raise HalisiUnavailable("Halisi injoignable") from exc
 
         try:
